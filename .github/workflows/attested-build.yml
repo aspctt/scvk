@@ -5,9 +5,9 @@
 # drafts a GitHub release holding the zip. That zip is the one to publish everywhere, since
 # a DLL built on this machine has a different hash and no attestation.
 #
-# The draft is published by hand, so the release event still fires and sc4pac.yml runs.
 # Push the tag first and wait for the draft: a release made from the web page with a new
-# tag would already exist when the workflow tries to draft one.
+# tag would already exist when the workflow tries to draft one. Once the draft is published
+# and its zip is on the STEX, run sc4pac.yml by hand from the tag.
 #
 # Anyone can check a download with:
 #   gh attestation verify scvk-<version>.zip --repo aspctt/scvk --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions

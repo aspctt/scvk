@@ -1,18 +1,24 @@
-# Points the sc4pac package at each new GitHub release.
+# Points the sc4pac package at a release, run by hand once the release is on the STEX.
 #
 # caspervg/sc4pac-release-action updates the version, url and checksums in the package's
 # YAML and pushes them to a branch of aspctt/simtropolis-channel. The job summary links to
-# a prefilled pull request, which still takes one click to open. The STEX upload stays a
-# manual step.
+# a prefilled pull request, which still takes one click to open.
 #
-# Releases are published by hand, so the release event fires. One made with a workflow's
-# own GITHUB_TOKEN would not trigger this, and the job would need to sit behind it instead.
+# The channel's url-check wants the YAML's lastModified within 10 minutes of the STEX
+# upload. The attested build puts the zip on its draft when the tag is pushed, well before
+# the STEX upload, so the GitHub upload time would fail the check. With last-modified: stex
+# the action reads the time from the STEX page instead, and stops while that page still
+# shows an older upload or another version. So this runs after the STEX upload, from the
+# release tag:
+#
+#   gh workflow run sc4pac.yml --ref <version>
+#
+# or Actions, sc4pac, Run workflow, with "Use workflow from" set to the tag.
 
 name: sc4pac
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
 
 # The action only reads the release here, and pushes to the fork with its own token
 permissions:
@@ -24,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     # Holds SC4PAC_FORK_TOKEN, a fine-grained token limited to the fork. The environment
-    # only allows release tags, so nothing but a release can read it.
+    # only allows release tags, so a run from a branch is refused.
     environment: sc4pac
 
     # Every release pushes to the same branch of the fork
@@ -33,8 +39,10 @@ jobs:
     # Prereleases are skipped by the action, since sc4pac doesn't offer them
     steps:
       - name: Update the package on the fork
-        uses: caspervg/sc4pac-release-action@v1
+        # v1.1.0, the first with last-modified. The v1 tag still points at 1.0.0.
+        uses: caspervg/sc4pac-release-action@30b16568d674bca53675e98778405c8a0ddc4e56
         with:
           channel: sebamarynissen/simtropolis-channel
           asset-id: aspct-scvk
+          last-modified: stex
           token: ${{ secrets.SC4PAC_FORK_TOKEN }}
