@@ -6,7 +6,11 @@
 # the readme and the third party notices from package\ and the license. It has no
 # metadata.yaml on purpose: one in a Simtropolis upload starts the channel's bot, whose
 # package for a DLL fails the channel's own linter. The version comes from src\version.h,
-# so bump it there first. Release notes are written by hand beside the zip.
+# so bump it there first.
+#
+# The released zip comes from .github/workflows/attested-build.yml, which runs this script on
+# a GitHub runner and attests what it packs. A zip packed here is for testing, since its DLL
+# has no attestation.
 
 param(
 	# Pack the Release DLL already built instead of building it again.

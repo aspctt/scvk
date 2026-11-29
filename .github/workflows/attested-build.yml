@@ -1,0 +1,49 @@
+# Builds the release zip with Visual Studio and attests it, through memo33/sc4-dll-actions.
+#
+# Every push and pull request builds the zip, which doubles as the MSVC check beside the
+# MinGW one. A pushed tag also signs a provenance attestation for the zip and scvk.dll, and
+# drafts a GitHub release holding the zip. That zip is the one to publish everywhere, since
+# a DLL built on this machine has a different hash and no attestation.
+#
+# The draft is published by hand, so the release event still fires and sc4pac.yml runs.
+# Push the tag first and wait for the draft: a release made from the web page with a new
+# tag would already exist when the workflow tries to draft one.
+#
+# Anyone can check a download with:
+#   gh attestation verify scvk-<version>.zip --repo aspctt/scvk --deny-self-hosted-runners --signer-repo memo33/sc4-dll-actions
+
+name: Attested build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Pinned by commit, so the workflow that builds a release is the one reviewed. It is
+    # the head of the v1 branch.
+    uses: memo33/sc4-dll-actions/.github/workflows/attested-build.yaml@089439ad8b5147ebb83759db3bd66cda46ae070a
+    with:
+      # Visual Studio 2026, the version the project is built with here. The project asks
+      # for the default toolset, so an older image would build with v143 instead.
+      build-os: windows-2025-vs2026
+
+      # The packaging script finds MSBuild and dumpbin through vswhere, builds Release and
+      # stages the zip's files in obj\package. Its own zip in Releases\ goes unused here.
+      # It also fails the build when scvk.dll imports the C++ runtime.
+      build-script: pwsh tools/package-release.ps1
+      build-output: obj/package
+
+      # Tags are bare versions, so this matches the zips released so far
+      artifact-name: scvk-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}.zip
+      attestation-subject-path: scvk.dll
+
+      # Release candidates such as 0.2.2-rc.1 go up as prereleases
+      prerelease: ${{ contains(github.ref_name, '-') }}
+
+    permissions:
+      id-token: write          # for the attestation and the release
+      attestations: write      # for the attestation
+      artifact-metadata: write # for the attestation
+      contents: write          # for drafting the release
