@@ -1,4 +1,4 @@
-# <p align=center style="text-align: center;"> <img alt="Banner" src="https://i.ibb.co/LzJQGWC3/scvk-Banner.png"> </p>
+# <p align=center style="text-align: center;"> <img alt="Banner" src="https://cdn.jsdelivr.net/gh/aspctt/scvk@main/assets/banner.png"> </p>
 
 <p align="center" style="text-align: center;">
 	<img alt="Available for" src="https://img.shields.io/badge/Available_for-1.1.641-blue">
