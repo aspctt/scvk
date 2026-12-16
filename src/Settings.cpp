@@ -29,6 +29,18 @@
 
 namespace scvk
 {
+	//// Types
+
+	namespace
+	{
+		/** An on or off setting as read, and whether a launch option decided it. */
+		struct FlagSetting
+		{
+			bool isOn                = false;
+			bool isSetByLaunchOption = false;
+		};
+	}
+
 	//// Constants
 
 	namespace
@@ -139,6 +151,52 @@ namespace scvk
 			return isOn;
 		}
 
+		/**
+		 * A setting that turns something on or off: its launch option first, then its key
+		 * in scvk.ini, then the fallback. Also says whether the launch option decided it,
+		 * which SC4 Options API's Mod Options shows as fixed for this launch while it still
+		 * saves the player's choice for later starts.
+		 */
+		FlagSetting ReadFlagOrIniSetting(char const* name, bool fallback)
+		{
+			FlagSetting setting;
+			setting.isOn = fallback;
+
+			// The command line first
+			FlagSwitch const flag = ReadFlagSwitch(name);
+			if (flag != FlagSwitch::Absent)
+			{
+				setting.isOn                = flag == FlagSwitch::On;
+				setting.isSetByLaunchOption = true;
+				return setting;
+			}
+
+			// Then scvk.ini, where an absent key keeps the fallback
+			char settingsPath[MAX_PATH];
+			if (!LogFilePath("scvk.ini", settingsPath, sizeof(settingsPath)))
+			{
+				return setting;
+			}
+
+			char value[FLAG_VALUE_LENGTH] = {};
+			ReadIniValue(settingsPath, "scvk", name, "", value, sizeof(value));
+
+			if (value[0] == '\0')
+			{
+				return setting;
+			}
+
+			bool isOn = fallback;
+			if (!ParseFlag(value, isOn))
+			{
+				LogWarn("%s=%s in scvk.ini is neither true nor false; using %s.", name, value, fallback ? "true" : "false");
+				return setting;
+			}
+
+			setting.isOn = isOn;
+			return setting;
+		}
+
 		/** Reads a whole percentage from 0 to 100. False when the text is anything else. */
 		bool ParsePercent(char const* text, uint32_t& outPercent)
 		{
@@ -214,7 +272,9 @@ namespace scvk
 
 			// The defaults are chosen to need no setting at all; SCD3D11's command line
 			// switches still change them for whoever passes one
-			ReadFlagSetting("VSync", settings.isVSyncEnabled);
+			FlagSetting const vsync = ReadFlagOrIniSetting("VSync", settings.isVSyncEnabled);
+			settings.isVSyncEnabled           = vsync.isOn;
+			settings.isVSyncSetByLaunchOption = vsync.isSetByLaunchOption;
 
 			if (HasCommandLineSwitch("-GPU:default"))
 			{
@@ -227,7 +287,9 @@ namespace scvk
 			ReadFlagSetting("ViewportCull", settings.isViewportCullEnabled);
 			ReadFlagSetting("ReShade", settings.isReShadeIntegrationEnabled);
 
-			ReadFlagSetting("LiveShadows", settings.areLiveShadowsEnabled);
+			FlagSetting const liveShadows = ReadFlagOrIniSetting("LiveShadows", settings.areLiveShadowsEnabled);
+			settings.areLiveShadowsEnabled           = liveShadows.isOn;
+			settings.areLiveShadowsSetByLaunchOption = liveShadows.isSetByLaunchOption;
 			ReadFlagSetting("NetworkShadowMasks", settings.shouldKeepNetworkShadowMasks);
 			settings.nightShadowPercent = ReadNightShadowPercent(settings.nightShadowPercent);
 
@@ -237,6 +299,17 @@ namespace scvk
 
 			return settings;
 		}
+
+		/**
+		 * VSync as it is now, which starts as the setting read at start. It lives apart from
+		 * the settings, which stay as they were read so the rest of scvk can keep a const
+		 * reference to them.
+		 */
+		bool& LiveVSync(void)
+		{
+			static bool isEnabled = GetSettings().isVSyncEnabled;
+			return isEnabled;
+		}
 	}
 
 	//// Public API
@@ -245,6 +318,29 @@ namespace scvk
 	{
 		static Settings const settings = ReadSettings();
 		return settings;
+	}
+
+	bool IsVSyncEnabled(void)
+	{
+		return LiveVSync();
+	}
+
+	bool SetVSyncEnabled(bool isEnabled)
+	{
+		// A launch option fixes it for this launch, and the menu saves the choice for the next
+		if (GetSettings().isVSyncSetByLaunchOption)
+		{
+			LogInfo("VSync stays %s for this launch, as -VSync sets it.", LiveVSync() ? "on" : "off");
+			return false;
+		}
+
+		if (LiveVSync() != isEnabled)
+		{
+			LiveVSync() = isEnabled;
+			LogInfo("VSync turned %s; the swapchain follows after the next present.", isEnabled ? "on" : "off");
+		}
+
+		return true;
 	}
 
 	bool HasCommandLineSwitch(char const* name)

@@ -26,9 +26,10 @@
  * draws, scd3d11's cheat could only say that its live shadows are off, so scvk takes the
  * name back from it (UnregisterCheatCode, 0x00921817, drops the entry with an id).
  *
- * With live shadows off the cheat only says how to turn them on. Their patches go in at
- * startup, and the game makes its shadow records as a city loads, so they cannot start
- * in the middle of a game.
+ * With live shadows off at start the cheat only says how to turn them on. Their patches
+ * go in at startup, and the game makes its shadow records as a city loads, so they cannot
+ * start in the middle of a game. Otherwise it pauses and resumes them through the same
+ * state SC4 Options API's Mod Options changes (LiveShadowHooks::SetLiveShadowsEnabled).
  */
 
 //// Dependencies
@@ -85,11 +86,17 @@ namespace scvk::LiveShadowCheat
 		{
 			if (GetSettings().areLiveShadowsEnabled)
 			{
-				ShowGameDialog("-LiveShadows:on is set, but another plugin has changed the game code it patches, so live shadows will stay turned off. Check \"live shadows:\" lines in scvk.log for details.");
+				ShowGameDialog("Live shadows are turned on, but another plugin has changed the game code they patch, so they will stay off. Check \"live shadows:\" lines in scvk.log for details.");
 				return;
 			}
 
-			ShowGameDialog("Live shadows are off. Start SimCity 4 with -LiveShadows:on, this cheat only works if live shadows are active.");
+			if (GetSettings().areLiveShadowsSetByLaunchOption)
+			{
+				ShowGameDialog("Live shadows are off, as -LiveShadows:off asks. Start SimCity 4 without it, or with -LiveShadows:on, this cheat only works if live shadows were on at start.");
+				return;
+			}
+
+			ShowGameDialog("Live shadows are off. Turn them on with LiveShadows=true in scvk.ini or -LiveShadows:on, then start SimCity 4 again. This cheat only works if live shadows were on at start.");
 		}
 
 		/** Hears the cheat box. Static, so its count is only for show. */

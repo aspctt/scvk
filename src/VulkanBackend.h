@@ -646,6 +646,7 @@ namespace scvk
 		VkFormat                   swapchainFormat = VK_FORMAT_UNDEFINED;
 		VkExtent2D                 swapchainExtent{};
 		VkPresentModeKHR           presentMode     = VK_PRESENT_MODE_FIFO_KHR;
+		bool                       isSwapchainVSync = true;  // the VSync setting the swapchain was made for
 		std::vector<VkImage>       swapchainImages;
 		std::vector<VkSemaphore>   renderFinishedSemaphores;
 		bool                       isPresentationPaused = false;

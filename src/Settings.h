@@ -39,13 +39,18 @@ namespace scvk
 	 * The renderer's launch options. Every one has a default that suits playing, and the
 	 * game's command line can change them with the switches SCD3D11 takes, read the way
 	 * it reads them, so a launcher set up for one renderer behaves the same with the
-	 * other. The few settings older than these live in scvk.ini, which is optional.
+	 * other. Some can also be set in scvk.ini, which is optional, and the launch option
+	 * wins over it for its launch.
 	 */
 	struct Settings
 	{
-		// -VSync:off. Off presents with MAILBOX, or IMMEDIATE where that is all
-		// there is, instead of FIFO.
+		// -VSync:off, or VSync=false in scvk.ini. Off presents with MAILBOX, or IMMEDIATE
+		// where that is all there is, instead of FIFO.
 		bool isVSyncEnabled = true;
+
+		// Whether -VSync decided the one above for this launch, rather than scvk.ini or the
+		// default. SC4 Options API's Mod Options shows the setting as fixed while it is.
+		bool isVSyncSetByLaunchOption = false;
 
 		// -GPU:default. Off takes the first device Vulkan lists, the way Windows
 		// picks the adapter, instead of preferring a discrete GPU.
@@ -72,12 +77,16 @@ namespace scvk
 		// instead of one more for the flip model. See VulkanBackend::CreateSwapchain.
 		bool isFlipModelPreferred = true;
 
-		// -LiveShadows:on. Off by default, as in SCD3D11, leaving SC4's own shadows alone,
-		// because of what they cost in large cities. On, every True3D prop and network piece
-		// casts live in the shadow map, the shadow registry takes over the shadow records
-		// SC4 draws as flat decals, and the terrain casts its own shadows. See
-		// LiveShadowHooks, ShadowRegistry and TerrainShadows.
+		// -LiveShadows:on, or LiveShadows=true in scvk.ini. Off by default, as in SCD3D11,
+		// leaving SC4's own shadows alone, because of what they cost in large cities. On,
+		// every True3D prop and network piece casts live in the shadow map, the shadow
+		// registry takes over the shadow records SC4 draws as flat decals, and the terrain
+		// casts its own shadows. See LiveShadowHooks, ShadowRegistry and TerrainShadows.
 		bool areLiveShadowsEnabled = false;
+
+		// Whether -LiveShadows decided the one above for this launch. See
+		// isVSyncSetByLaunchOption.
+		bool areLiveShadowsSetByLaunchOption = false;
 
 		// -NetworkShadowMasks:on. With live shadows on, keeps the flat FSH shadow masks of
 		// prebuilt network pieces, which those pieces otherwise replace by casting live: the
@@ -99,6 +108,21 @@ namespace scvk
 
 	/** The settings, read on the first call. */
 	Settings const& GetSettings(void);
+
+	/**
+	 * Whether VSync is on now: the setting read at start, unless SetVSyncEnabled changed it
+	 * since. The swapchain follows it after the next present. Game thread only.
+	 */
+	bool IsVSyncEnabled(void);
+
+	/**
+	 * Turns VSync on or off while the game runs, for SC4 Options API's Mod Options, which
+	 * calls it on the game's thread between frames and saves the choice in scvk.ini itself.
+	 * The swapchain is made again with the new present mode right after the next present,
+	 * so the change shows from the frame after. False, changing nothing, when -VSync fixed
+	 * the setting for this launch.
+	 */
+	bool SetVSyncEnabled(bool isEnabled);
 
 	/**
 	 * Whether the game's command line holds a switch, compared without regard to case.

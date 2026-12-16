@@ -55,14 +55,37 @@ namespace scvk
 	 *
 	 * Only game version 641 is changed, and only after the bytes at the target addresses
 	 * are confirmed to hold what we expect. Calling it again changes nothing, since code
-	 * already changed is left alone.
+	 * already changed is left alone. The caps that still held the game's own values are
+	 * scvk's from then on, which SetMaxFps changes again.
 	 */
 	void ApplyFpsLimitSettings(void);
 
 	/**
-	 * Whether -MaxFPS:off, or MaxFPS=off or 0 in scvk.ini, asks scvk to leave the frame
-	 * rate alone: the game keeps its speed caps, and presents are not held to twice the
-	 * refresh rate. See PresentLimiter.
+	 * Whether -MaxFPS:off, or MaxFPS=off or 0 in scvk.ini or through SetMaxFps, asks scvk
+	 * to leave the frame rate alone: the game keeps its speed caps, and presents are not
+	 * held to twice the refresh rate. See PresentLimiter.
 	 */
 	bool IsMaxFpsOff(void);
+
+	/**
+	 * Whether -MaxFPS decided the choice for this launch, rather than scvk.ini or the
+	 * default. SC4 Options API's Mod Options shows the setting as fixed while it is.
+	 */
+	bool IsMaxFpsSetByLaunchOption(void);
+
+	/**
+	 * Changes MaxFPS while the game runs, for SC4 Options API's Mod Options, which calls it
+	 * on the game's thread between frames and saves the choice in scvk.ini itself. Takes
+	 * what MaxFPS in scvk.ini takes: off or 0, screen, or a number up to 255.
+	 *
+	 * The present limit follows from the next present. The speed caps scvk owns change at
+	 * once, back to 30, 20 and 15 for off, and an open city's current speed gets its new
+	 * cap from the next frame (the simulator's own copy at +0x84, which the game's FPS
+	 * cheat also writes). Caps another plugin such as sc4-disable-fps-limits changed stay
+	 * as it set them, and on another build, or when ApplyFpsLimitSettings never ran (scvk
+	 * not drawing, outside the DirectX benchmark), only the present
+	 * limit follows. False, changing nothing, for a value that is none of those or when
+	 * -MaxFPS fixed the setting for this launch.
+	 */
+	bool SetMaxFps(char const* value);
 }

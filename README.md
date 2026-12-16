@@ -153,9 +153,9 @@ shadows follow slopes, fall across walls and roofs and no longer stack where the
 overlap. scvk carries them over and leaves them off by default, as scd3d11 does,
 because they cost frame rate in large cities, most of all while scrolling.
 
-`-LiveShadows:on` turns them on. Buildings, trees, props, poles and network pieces then
-shade each other, and hills shade the land behind them, with softer edges further from
-the ridge. At night they keep a quarter of their daytime strength, about as light as the
+`-LiveShadows:on`, or `LiveShadows=true` in `scvk.ini`, turns them on. Buildings,
+trees, props, poles and network pieces then shade each other, and hills shade the land
+behind them, with softer edges further from the ridge. At night they keep a quarter of their daytime strength, about as light as the
 game's own night shadows look, but without their blue. `-NightShadows:<n>` or
 `NightShadows=<n>` in `scvk.ini` sets that share in percent, from 0, which fades them out
 by night as scd3d11 does, to 100, which keeps them as dark as by day, the way the game
@@ -167,7 +167,7 @@ shadow masks, since they cast live and the two would darken the same ground twic
 In a city, the `LiveShadows` cheat (Ctrl+X) pauses live shadows and brings back the
 game's own, network shadow masks included, so the two can be compared. Typed again, it
 resumes them. Network shadow masks follow the cheat piece by piece as they come into
-view. With live shadows on, `scvk.log` also notes the game's shadow settings and
+view, and the game's own shading of hills stays off until the next start. With live shadows on, `scvk.log` also notes the game's shadow settings and
 warns when one leaves buildings or props without a shadow.
 
 ### Water reflections
@@ -198,13 +198,13 @@ colon it takes `on`, `off`, `true`, `false`, `enabled`, `disabled`, `1` or `0`.
 | Option | Effect |
 |---|---|
 | `-d:Vulkan` | Picks scvk for this launch, whatever scd3d11 or `Driver=` in `SC4GraphicsOptions.ini` would choose |
-| `-VSync:off` | Lets the frame rate go past the display's refresh rate, up to twice it |
+| `-VSync:off` | Lets the frame rate go past the display's refresh rate, up to twice it, the same as `VSync=false` in `scvk.ini` |
 | `-GPU:default` | Uses the first graphics card Vulkan lists, the way Windows picks, instead of preferring a dedicated one |
 | `-GPU:<n>` | Uses the nth graphics card in `scvk.log`'s list, counted from 1 |
 | `-FlipModel:off` | Presents a window or borderless game with one image fewer, as exclusive fullscreen does |
 | `-ReShade:off` | Leaves ReShade drawing over the interface |
 | `-ViewportCull:off` | Sends every draw of a scroll to the graphics card, instead of leaving out those outside the strip being redrawn |
-| `-LiveShadows:on` | Turns on [live shadows](#live-shadows) |
+| `-LiveShadows:on` | Turns on [live shadows](#live-shadows), the same as `LiveShadows=true` in `scvk.ini` |
 | `-NetworkShadowMasks:on` | Keeps the flat shadow masks of prebuilt network pieces under live shadows |
 | `-NightShadows:<n>` | Sets the percentage of their daytime strength live shadows keep at night, 25 by default |
 | `-Reflections:on` | Turns on [water reflections](#water-reflections) |
@@ -519,8 +519,9 @@ in a dialog when the region view opens, and `DoctorDialog=false` in `scvk.ini` o
 Windows account as `%USERPROFILE%` or `%USERNAME%`, so a log can be posted as it is.
 
 `scvk.ini` is optional. scvk reads it from beside the DLL when it is there, for
-`MaxFPS`, `Use32BitDepth`, `LogLevel`, `DoctorDialog` and the benchmark, and the
-[`scvk.ini`](scvk.ini) in the zip explains each. sc4pac installs that file as
+`MaxFPS`, `VSync`, `LiveShadows`, `NightShadows`, `Use32BitDepth`, `LogLevel`,
+`DoctorDialog` and the benchmark, and the [`scvk.ini`](scvk.ini) in the zip explains
+each. sc4pac installs that file as
 `scvk_sc4pacnew.ini`, so rename it to use it. A `scvk.ini` from 0.2 keeps working.
 
 To turn scvk off without removing it, put a `scvk.ini` next to the DLL with

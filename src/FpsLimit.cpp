@@ -28,6 +28,11 @@
 #include "SC4Version.h"
 #include "Settings.h"
 
+#include <GZServPtrs.h>
+#include <cISC4App.h>
+#include <cISC4City.h>
+#include <cISC4Simulator.h>
+
 #include <windows.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -46,14 +51,16 @@ namespace scvk
 			char const* name;
 			uintptr_t   address;
 			uint32_t    originalCap;
+			int32_t     speed;  // the speed's number, as cISC4Simulator::GetSimSpeed gives it
 		};
 
 		/** The frame rate the speed caps get, 0 keeping the game's own, and where it came from. */
 		struct CapChoice
 		{
-			int         cap        = 0;
-			bool        isExplicit = false;
-			char const* source     = "the display's refresh rate, with no MaxFPS set";
+			int         cap                 = 0;
+			bool        isExplicit          = false;
+			bool        isSetByLaunchOption = false;  // -MaxFPS decided it, so SetMaxFps leaves it for this launch
+			char const* source              = "the display's refresh rate, with no MaxFPS set";
 		};
 	}
 
@@ -68,11 +75,24 @@ namespace scvk
 		// byte, always 0, so scvk logged it as changed by another plugin and never set it.
 		// Verified against game version 641 only; the addresses are meaningless on any
 		// other build, which is why the version gate below is not optional.
+		//
+		// The speed setter (0x702430) picks the MOV by the speed's number, 0 Turtle, 1 Rhino
+		// and 2 Cheetah, which is also what GetSimSpeed returns.
 		constexpr SpeedLimit SPEED_LIMITS_641[] = {
-			{ "Cheetah", 0x70244A, 15 },
-			{ "Rhino",   0x702456, 20 },
-			{ "Turtle",  0x702462, 30 },
+			{ "Cheetah", 0x70244A, 15, 2 },
+			{ "Rhino",   0x702456, 20, 1 },
+			{ "Turtle",  0x702462, 30, 0 },
 		};
+
+		constexpr size_t SPEED_LIMIT_COUNT = sizeof(SPEED_LIMITS_641) / sizeof(SPEED_LIMITS_641[0]);
+
+		// Where the simulator keeps the cap of the speed it runs at, the field the MOVs above
+		// store into ([ESI+0x84], ESI being the simulator). The frame tick (0x703E70) reads it
+		// on every running frame, as [ESI+0x7C] at 0x703EDD since the tick's ESI is the
+		// simulator's second interface, 8 bytes in. The game's own FPS cheat writes it too
+		// (0x703528), so a change here shows from the next frame. Version 641 only, like the
+		// addresses above.
+		constexpr size_t SIMULATOR_CAP_OFFSET_641 = 0x84;
 
 		constexpr uint16_t SUPPORTED_GAME_VERSION = 641;
 
@@ -134,6 +154,20 @@ namespace scvk
 		static_assert(sizeof(PAUSED_RATE_ORIGINAL) == JUMP_SIZE, "a patch must replace exactly the bytes it checked");
 		static_assert(sizeof(PAUSED_BUDGET_CODE) == PAUSED_BUDGET_JUMP_OFFSET + JUMP_SIZE, "the jump back must end the paused code");
 		static_assert(sizeof(ANIMATION_FLOOR_ORIGINAL) == sizeof(ANIMATION_FLOOR_PATCHED), "a patch must replace exactly the bytes it checked");
+	}
+
+	//// State
+
+	namespace
+	{
+		// For each speed in SPEED_LIMITS_641, the value scvk last left in its immediate, or 0
+		// when another plugin owns it. The bytes alone cannot tell scvk's own earlier cap
+		// from another plugin's, so a later change checks the immediate still holds this.
+		uint32_t ownedCaps[SPEED_LIMIT_COUNT] = {};
+
+		// Whether ApplyFpsLimitSettings has looked at the caps and filled ownedCaps. Until
+		// then, and on any other build, a change only reaches the present limit.
+		bool areCapsClaimed = false;
 	}
 
 	//// Private Functions
@@ -202,15 +236,17 @@ namespace scvk
 			{
 				if (_stricmp(value, SCREEN_VALUE) == 0)
 				{
-					choice.cap    = AutomaticFrameRateCap();
-					choice.source = "the display's refresh rate, as -MaxFPS:screen asks";
+					choice.cap                 = AutomaticFrameRateCap();
+					choice.isSetByLaunchOption = true;
+					choice.source              = "the display's refresh rate, as -MaxFPS:screen asks";
 					return choice;
 				}
 
 				if (ParseFrameRateCap(value, choice.cap))
 				{
-					choice.isExplicit = true;
-					choice.source     = "-MaxFPS";
+					choice.isExplicit          = true;
+					choice.isSetByLaunchOption = true;
+					choice.source              = "-MaxFPS";
 					return choice;
 				}
 
@@ -250,12 +286,13 @@ namespace scvk
 		}
 
 		/**
-		 * The cap choice, made once. Reading it logs a MaxFPS that is no value, and the
-		 * present limit asks for it every frame.
+		 * The cap choice in force: read once at the first call, since reading it logs a
+		 * MaxFPS that is no value and the present limit asks for it every frame, then
+		 * changed only by SetMaxFps.
 		 */
-		CapChoice const& GetCapChoice(void)
+		CapChoice& GetCapChoice(void)
 		{
-			static CapChoice const choice = ChooseFrameRateCap();
+			static CapChoice choice = ChooseFrameRateCap();
 			return choice;
 		}
 
@@ -386,6 +423,101 @@ namespace scvk
 			EncodeJump(patched, PAUSED_RATE_ADDRESS_641, codeAddress);
 			PatchCode("paused frame padding", PAUSED_RATE_ADDRESS_641, PAUSED_RATE_ORIGINAL, patched, sizeof(patched));
 		}
+
+		/** The whole 32-bit cap a speed's MOV holds now. */
+		uint32_t ReadCap(SpeedLimit const& limit)
+		{
+			// The immediate sits unaligned inside its instruction, so it is copied out
+			// rather than read through a 32-bit pointer.
+			uint32_t cap = 0;
+			memcpy(&cap, reinterpret_cast<void const*>(limit.address), sizeof(cap));
+			return cap;
+		}
+
+		/**
+		 * Sets every speed cap scvk owns to the choice, or back to the game's own when the
+		 * choice keeps them. A cap that no longer holds what scvk left in it was changed by
+		 * another plugin since, and is that plugin's from then on.
+		 */
+		void WriteOwnedCaps(CapChoice const& choice)
+		{
+			for (size_t index = 0; index < SPEED_LIMIT_COUNT; index++)
+			{
+				SpeedLimit const& limit = SPEED_LIMITS_641[index];
+				if (ownedCaps[index] == 0)
+				{
+					continue;
+				}
+
+				uint32_t const currentCap = ReadCap(limit);
+				if (currentCap != ownedCaps[index])
+				{
+					LogWarn("Another plugin changed the %s speed cap from %u to %u, so it stays as that plugin set it.", limit.name, ownedCaps[index], currentCap);
+					ownedCaps[index] = 0;
+					continue;
+				}
+
+				// Never 0, since the frame tick divides by the cap (0x703EED). The choice is
+				// positive there, a number clamped to 255 or a refresh rate, so its conversion
+				// loses nothing.
+				uint32_t const newCap = (choice.cap > 0) ? static_cast<uint32_t>(choice.cap) : limit.originalCap;
+				if (newCap == currentCap)
+				{
+					continue;
+				}
+
+				// WriteBytes takes the cap as the bytes it is stored in, low byte first as the
+				// instruction holds it.
+				if (!WriteBytes(limit.address, reinterpret_cast<uint8_t const*>(&newCap), sizeof(newCap)))
+				{
+					LogError("Failed to write the %s speed cap at %08X, error %lu.", limit.name, limit.address, GetLastError());
+					continue;
+				}
+
+				ownedCaps[index] = newCap;
+				LogInfo("%s speed cap changed from %u to %u.", limit.name, currentCap, newCap);
+			}
+		}
+
+		/**
+		 * Hands an open city the cap of the speed it runs at. The simulator copies a speed's
+		 * cap only when the speed is set, so without this a change would wait for the next
+		 * speed change. Nothing happens outside a city, where GetSimSpeed gives 3, or when
+		 * another plugin owns that speed's cap, whose value the city already has.
+		 */
+		void UpdateRunningCap(void)
+		{
+			cISC4AppPtr app;
+			if (!app)
+			{
+				return;
+			}
+
+			cISC4City* const      city      = app->GetCity();
+			cISC4Simulator* const simulator = (city != nullptr) ? city->GetSimulator() : nullptr;
+			if (simulator == nullptr)
+			{
+				return;
+			}
+
+			int32_t const speed = simulator->GetSimSpeed();
+			for (size_t index = 0; index < SPEED_LIMIT_COUNT; index++)
+			{
+				if (SPEED_LIMITS_641[index].speed != speed || ownedCaps[index] == 0)
+				{
+					continue;
+				}
+
+				// The field is a byte offset into the game's simulator object, which starts at
+				// this interface pointer: the simulator's QueryInterface (0x702040) hands it
+				// out unchanged. It is written whole, as the game's MOV writes it.
+				uint8_t* const field = reinterpret_cast<uint8_t*>(simulator) + SIMULATOR_CAP_OFFSET_641;
+				memcpy(field, &ownedCaps[index], sizeof(ownedCaps[index]));
+
+				LogInfo("The open city runs at %s, whose cap is now %u.", SPEED_LIMITS_641[index].name, ownedCaps[index]);
+				return;
+			}
+		}
 	}
 
 	//// Public API
@@ -419,7 +551,50 @@ namespace scvk
 		// city loads (0x7f41b0), after the graphics system starts, so it gets the new floor.
 		PatchCode("animation clock floor", ANIMATION_FLOOR_ADDRESS_641, ANIMATION_FLOOR_ORIGINAL, ANIMATION_FLOOR_PATCHED, sizeof(ANIMATION_FLOOR_ORIGINAL));
 
+		// Look at the caps once
+		//
+		// Later changes go through SetMaxFps, which has to know which caps are scvk's.
+		if (areCapsClaimed)
+		{
+			return;
+		}
+
+		areCapsClaimed = true;
+
+		// Claim each cap that still holds the game's own
+		//
+		// An immediate that does not hold the game's own cap was changed by another plugin,
+		// such as caspervg's sc4-disable-fps-limits, and keeps that plugin's value. Writing
+		// over it would fight the other plugin, or on another build corrupt an unrelated
+		// instruction. The whole 32 bits are read, since sc4-disable-fps-limits writes its
+		// byte into the second one of Rhino's, which makes that cap 65300 rather than 255.
+		// The cap is positive here, a number clamped to 255 or a refresh rate, so its
+		// conversion loses nothing.
+		uint32_t const newCap = (choice.cap > 0) ? static_cast<uint32_t>(choice.cap) : 0;
+
+		std::string leftAlone;
+		bool        isDifferentCapKept = false;
+
+		for (size_t index = 0; index < SPEED_LIMIT_COUNT; index++)
+		{
+			SpeedLimit const& limit      = SPEED_LIMITS_641[index];
+			uint32_t const    currentCap = ReadCap(limit);
+
+			if (currentCap != limit.originalCap)
+			{
+				leftAlone += leftAlone.empty() ? "" : ", ";
+				leftAlone += limit.name;
+				leftAlone += " " + std::to_string(currentCap);
+				isDifferentCapKept = isDifferentCapKept || currentCap != newCap;
+				continue;
+			}
+
+			ownedCaps[index] = limit.originalCap;
+		}
+
 		// Keep the game's caps when asked to, or when the display refreshes no faster
+		//
+		// They stay claimed, so a later change can still raise them.
 		if (choice.cap <= 0)
 		{
 			if (choice.isExplicit)
@@ -431,47 +606,7 @@ namespace scvk
 		}
 
 		LogInfo("Speed caps to %d, from %s.", choice.cap, choice.source);
-
-		// Check each immediate before writing it
-		//
-		// An immediate that does not hold the game's own cap was changed by another plugin,
-		// such as caspervg's sc4-disable-fps-limits, and keeps that plugin's value. Writing
-		// over it would fight the other plugin, or on another build corrupt an unrelated
-		// instruction. The whole 32 bits are read, since sc4-disable-fps-limits writes its
-		// byte into the second one of Rhino's, which makes that cap 65300 rather than 255.
-		// The cap was clamped to 255 when it was read, so its conversion loses nothing.
-		uint32_t const newCap = static_cast<uint32_t>(choice.cap);
-
-		std::string leftAlone;
-		bool        isDifferentCapKept = false;
-
-		for (SpeedLimit const& limit : SPEED_LIMITS_641)
-		{
-			// The immediate sits unaligned inside its instruction, so it is copied out
-			// rather than read through a 32-bit pointer.
-			uint32_t currentCap = 0;
-			memcpy(&currentCap, reinterpret_cast<void const*>(limit.address), sizeof(currentCap));
-
-			if (currentCap != limit.originalCap)
-			{
-				leftAlone += leftAlone.empty() ? "" : ", ";
-				leftAlone += limit.name;
-				leftAlone += " " + std::to_string(currentCap);
-				isDifferentCapKept = isDifferentCapKept || currentCap != newCap;
-				continue;
-			}
-
-			// WriteBytes takes the cap as the bytes it is stored in, low byte first as the
-			// instruction holds it.
-			if (WriteBytes(limit.address, reinterpret_cast<uint8_t const*>(&newCap), sizeof(newCap)))
-			{
-				LogInfo("%s speed cap changed from %u to %d.", limit.name, limit.originalCap, choice.cap);
-			}
-			else
-			{
-				LogError("Failed to write the %s speed cap at %08X, error %lu.", limit.name, limit.address, GetLastError());
-			}
-		}
+		WriteOwnedCaps(choice);
 
 		// Say once which caps another plugin already had, louder when they are not what was asked for
 		if (leftAlone.empty())
@@ -492,5 +627,63 @@ namespace scvk
 	{
 		CapChoice const& choice = GetCapChoice();
 		return choice.isExplicit && choice.cap <= 0;
+	}
+
+	bool IsMaxFpsSetByLaunchOption(void)
+	{
+		return GetCapChoice().isSetByLaunchOption;
+	}
+
+	bool SetMaxFps(char const* value)
+	{
+		if (value == nullptr)
+		{
+			return false;
+		}
+
+		// A launch option fixes it for this launch, and the menu saves the choice for the next
+		CapChoice& choice = GetCapChoice();
+		if (choice.isSetByLaunchOption)
+		{
+			LogInfo("MaxFPS is fixed by -MaxFPS for this launch; %s is saved for the next.", value);
+			return false;
+		}
+
+		// Read the value as scvk.ini's MaxFPS is read
+		CapChoice newChoice;
+		if (_stricmp(value, SCREEN_VALUE) == 0)
+		{
+			newChoice.cap    = AutomaticFrameRateCap();
+			newChoice.source = "the display's refresh rate, as MaxFPS=screen asks";
+		}
+		else if (ParseFrameRateCap(value, newChoice.cap))
+		{
+			newChoice.isExplicit = true;
+			newChoice.source     = "MaxFPS set in game";
+		}
+		else
+		{
+			LogWarn("MaxFPS %s is neither off, screen nor a number; ignoring it.", value);
+			return false;
+		}
+
+		// The present limit reads the choice on every present, so it follows at once
+		choice = newChoice;
+		LogInfo("MaxFPS changed to %s.", value);
+
+		// Then the caps, when scvk changes the game's frame pacing at all
+		//
+		// ApplyFpsLimitSettings claims them on the build the addresses came from, while
+		// scvk draws or runs the DirectX benchmark. Otherwise the new choice waits for the
+		// next start.
+		if (!areCapsClaimed)
+		{
+			LogInfo("The speed caps are not scvk's in this session, so only the present limit follows.");
+			return true;
+		}
+
+		WriteOwnedCaps(choice);
+		UpdateRunningCap();
+		return true;
 	}
 }

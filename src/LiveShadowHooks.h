@@ -38,13 +38,35 @@ namespace scvk::LiveShadowHooks
 	bool Enabled(void);
 
 	/**
-	 * Whether the LiveShadows cheat has paused live shadows. Nothing casts live while they
-	 * are, and the game draws its own shadows again, network shadow masks included.
+	 * Whether the LiveShadows cheat or SetLiveShadowsEnabled has paused live shadows.
+	 * Nothing casts live while they are, and the game draws its own shadows again, network
+	 * shadow masks included.
 	 */
 	bool Paused(void);
 
 	/** Pauses live shadows, or resumes them. Returns whether they are paused now. */
 	bool TogglePause(void);
+
+	/**
+	 * Pauses or resumes live shadows, as the cheat does, and changes nothing when they are
+	 * already so. Returns whether they are paused now, false without the hooks. Main
+	 * thread, between frames: the network mask gate it writes runs there as the game draws.
+	 */
+	bool SetPaused(bool shouldPause);
+
+	/**
+	 * Turns live shadows on or off while the game runs, for SC4 Options API's Mod Options,
+	 * which calls it on the game's thread between frames and saves the choice in scvk.ini.
+	 *
+	 * With the hooks in place, which takes live shadows on at start, it resumes or pauses
+	 * them from the next frame, the same pause the LiveShadows cheat makes. Paused, SC4's
+	 * own shadows come back, except its hill shading, which TerrainShadows keeps out of the
+	 * terrain and model lighting until the next start. Without the hooks, turning them on
+	 * waits for the next start. Returns whether the change took effect now: false when it
+	 * waits, when another plugin kept the patches out, or when -LiveShadows fixed the
+	 * setting for this launch.
+	 */
+	bool SetLiveShadowsEnabled(bool areEnabled);
 
 	/**
 	 * Whether a network piece mapped or dropped its shadow masks after the cheat, since the

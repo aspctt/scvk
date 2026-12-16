@@ -230,8 +230,8 @@ namespace scvk::LiveShadowHooks
 		// Whether the network gate went in, which -NetworkShadowMasks:on keeps out
 		bool areNetworkMasksRemoved = false;
 
-		// Set by the LiveShadows cheat on the game's main thread and read by every draw, so
-		// the draws read it without a lock
+		// Set by the LiveShadows cheat or SetLiveShadowsEnabled on the game's main thread
+		// and read by every draw, so the draws read it without a lock
 		std::atomic<bool> isPaused{ false };
 
 		// Where the stubs jump and call, in this process. The stubs read them as memory
@@ -1011,12 +1011,21 @@ namespace scvk::LiveShadowHooks
 
 	bool TogglePause(void)
 	{
+		return SetPaused(!isPaused.load());
+	}
+
+	bool SetPaused(bool shouldPause)
+	{
 		if (!isInstalled)
 		{
 			return false;
 		}
 
-		bool const shouldPause = !isPaused.load();
+		// Already so, which leaves the gate and the mask refresh as they are
+		if (isPaused.load() == shouldPause)
+		{
+			return shouldPause;
+		}
 
 		// Put the network shadow masks back with the game's other shadows, since the pieces
 		// they belong to cast nothing live while paused
@@ -1047,6 +1056,35 @@ namespace scvk::LiveShadowHooks
 		isPaused.store(shouldPause);
 		Log(LogCategory::Initialization, shouldPause ? "live shadows: paused, SC4 draws its own shadows" : "live shadows: resumed");
 		return shouldPause;
+	}
+
+	bool SetLiveShadowsEnabled(bool areEnabled)
+	{
+		// A launch option fixes it for this launch, and the menu saves the choice for the next
+		if (GetSettings().areLiveShadowsSetByLaunchOption)
+		{
+			Log(LogCategory::Initialization, "live shadows: left as -LiveShadows sets them for this launch");
+			return false;
+		}
+
+		// Only a session that started with them on has the hooks
+		//
+		// They cannot go in now: the game made this city's shadow records before them, and
+		// the patched code also runs off the main thread, where a write could land mid-way.
+		// Without the hooks live shadows are already off, which is all turning them off asks.
+		if (!isInstalled)
+		{
+			if (areEnabled)
+			{
+				Log(LogCategory::Initialization, GetSettings().areLiveShadowsEnabled ? "live shadows: stay off, their patches were kept out at start" : "live shadows: on from the next start, they were off at this one");
+			}
+
+			return !areEnabled;
+		}
+
+		// Otherwise the same pause the LiveShadows cheat makes, so the two stay one state
+		SetPaused(!areEnabled);
+		return true;
 	}
 
 	bool ConsumeMaskChange(void)

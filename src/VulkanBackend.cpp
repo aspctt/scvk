@@ -996,8 +996,15 @@ namespace scvk
 	{
 		presentMode = VK_PRESENT_MODE_FIFO_KHR;
 
+		// Remember what was asked for, not what the driver gave
+		//
+		// Present compares this with the setting to know when to make the swapchain again.
+		// Comparing the present mode instead would rebuild it every frame on a driver that
+		// offers nothing but FIFO, where VSync off still ends up FIFO.
+		isSwapchainVSync = IsVSyncEnabled();
+
 		// FIFO is vsync, the only mode the spec guarantees, and what the game expects
-		if (GetSettings().isVSyncEnabled)
+		if (isSwapchainVSync)
 		{
 			return;
 		}
@@ -3900,6 +3907,24 @@ namespace scvk
 		else if (result != VK_SUCCESS)
 		{
 			LogWarn("Vulkan: vkQueuePresentKHR failed with %s.", VkResultName(result));
+		}
+
+		// Make the swapchain again when VSync changed since it was made
+		//
+		// Here, after this frame's present, rather than before the next acquire: ReShade
+		// makes a new effect runtime with every swapchain, and this frame's effects already
+		// went to the old one, which has now shown them. The back buffer and everything the
+		// size of the render outlive the swapchain, so nothing else needs making again. A
+		// failure leaves no swapchain, which RestoreSwapchain retries on the next frame with
+		// the new present mode.
+		if (swapchain != VK_NULL_HANDLE && isSwapchainVSync != IsVSyncEnabled())
+		{
+			DestroySwapchain();
+
+			if (!CreateSwapchain())
+			{
+				LogWarn("Vulkan: could not make the swapchain again for the new VSync setting; frames are drawn but not shown until it can be.");
+			}
 		}
 
 		// Time the gap since the last present

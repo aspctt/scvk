@@ -195,7 +195,7 @@ namespace scvk
 			"DrawStats", "Doctor", "UpdateCheck", "VertexCacheSegments", "VertexCacheSize", "Tearing",
 		};
 
-		constexpr char const* SCVK_SETTINGS[]      = { "MaxFPS", "Use32BitDepth", "LogLevel", "DoctorDialog" };
+		constexpr char const* SCVK_SETTINGS[]      = { "MaxFPS", "VSync", "LiveShadows", "NightShadows", "Use32BitDepth", "LogLevel", "DoctorDialog" };
 		constexpr char const* BENCHMARK_SETTINGS[] = { "Enabled", "Renderer", "Region", "City", "SceneSeconds", "QuitWhenDone" };
 		constexpr char const* ADMIN_SETTINGS[]     = { "Enabled" };
 
@@ -1252,7 +1252,7 @@ namespace scvk
 
 			if (!LiveShadowHooks::Enabled())
 			{
-				ReportSetupProblem("-LiveShadows:on is set, but another plugin has changed the game code it patches, so live shadows will stay turned off. Check \"live shadows:\" lines in scvk.log for details.");
+				ReportSetupProblem("Live shadows are turned on, but another plugin has changed the game code they patch, so they will stay off. Check \"live shadows:\" lines in scvk.log for details.");
 				return;
 			}
 
